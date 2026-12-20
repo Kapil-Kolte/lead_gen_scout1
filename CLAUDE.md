@@ -26,7 +26,8 @@ src/lib/tools/<tool>.ts      one typed client per external API (import "server-o
 src/lib/agents/<mission>.ts  one file per agent: demand-watch, prospect, enrich, assess
 src/lib/agents/prompts/      system prompts as .ts string constants
 src/lib/scoring/             rubric + evidence helpers
-src/lib/supabase/            server.ts (service role), client.ts (anon), types.ts
+src/lib/supabase/            server.ts (createClient = user/RLS, createAdminClient = service role), client.ts (browser), proxy.ts (session refresh), types.ts (generated: npm run db:types)
+src/proxy.ts                 Next 16 proxy (formerly middleware): refreshes session, redirects signed-out users to /login
 supabase/migrations/         SQL migrations (timestamped)
 scripts/test-apis.mjs        live API smoke test (/test-apis)
 tests/e2e/ + tests/fixtures/ Playwright specs + recorded API fixtures for SCOUT_TEST_MODE
@@ -48,10 +49,10 @@ docs/                        api-tests.md, agent-definition.md, e2e-test.md, GUI
 2. **`npm run build` must pass** before you say a task is done. A Stop hook runs `tsc --noEmit`; fix every error it reports.
 3. **Never read, print, or edit `.env`, `.env.local` or any real env file.** Only `.env.example` (names only, never values). Hooks and deny rules enforce this; do not try to work around them (no `cat`, `grep`, `node -e` on env files). Need a new key? Add its name to `.env.example` and tell the user.
 4. **Secrets are server-only.** API clients live in `src/lib/tools/` with `import "server-only"`. Only `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` may be public. Never send a key to the browser, logs, Claude prompts, or Supabase rows.
-5. **RLS on every table.** Every migration: `enable row level security` + owner policies (`owner_id = auth.uid()`). Service-role client only in server code (cron/agents). No table ships without a policy.
-6. **Proof for every point.** Each scored point is an `evidence` row with a `source_url`. No URL → 0 points. Never invent URLs, names or emails; Claude may only cite URLs that appear in tool output.
+5. **RLS on every table.** Every migration: `enable row level security` + owner policies (`user_id = auth.uid()`; the owner column is `user_id` on every table). `runs`, `run_steps`, `jobs`, `alerts` are read-only for users. Service-role client only in server code (cron/agents), and it must set `user_id` explicitly. No table ships without a policy.
+6. **Proof for every point.** Each scored point is a `scores.evidence` entry (backed by a `signals` row) with a `source_url`. No URL → 0 points. Never invent URLs, names or emails; Claude may only cite URLs that appear in tool output.
 7. **Validate everything external** with zod; on unknown fields, ignore — do not fail.
-8. **Log every paid call** to `api_usage` (tool, endpoint, credits, mission_run_id). Respect the caps in `docs/agent-definition.md`.
+8. **Log every paid call** as a `run_steps` row (tool, endpoint, credits, tokens, cost, run_id); check the daily cap with `daily_cost_usd()`. Respect the caps in `docs/agent-definition.md`.
 9. **SCOUT_TEST_MODE=1** must make every tool client return fixtures from `tests/fixtures/` — no network, no credits.
 10. Small commits; conventional commit messages; never `git push --force`.
 
